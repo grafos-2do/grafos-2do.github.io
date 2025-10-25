@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Optimizador de Red de Transporte en Mapa (San Marcos)</title>
+    
+    <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 0;
+            background-color: #f4f4f9;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 20px auto;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+        }
+        h1 {
+            color: #ff5100e5;
+            text-align: center;
+        }
+        #map-container {
+            width: 100%;
+            height: 600px; /* Tamaño del mapa */
+            border: 1px solid #ccc;
+            margin-top: 20px;
+            border-radius: 5px;
+        }
+        .controles {
+            display: flex;
+            gap: 20px;
+            margin-top: 20px;
+            padding: 15px;
+            background-color: #e9ecef;
+            border-radius: 5px;
+            align-items: center;
+        }
+        .controles label, .controles select, .controles button {
+            padding: 8px;
+            border-radius: 4px;
+            font-size: 16px;
+        }
+        .resultado {
+            margin-top: 20px;
+            padding: 15px;
+            border: 1px solid #28a745;
+            background-color: #d4edda;
+            color: #155724;
+            border-radius: 5px;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1> Optimización de Red de Transporte de San Marcos en Mapa</h1>
+
+        <div class="controles">
+            <div>
+                <label for="origen">Origen:</label>
+                <select id="origen"></select>
+            </div>
+            <div>
+                <label for="destino">Destino:</label>
+                <select id="destino"></select>
+            </div>
+            <button onclick="encontrarRutaOptima()">Buscar Ruta Óptima</button>
+        </div>
+
+        <div id="resultado-ruta" class="resultado" style="display: none;"></div>
+
+        <div id="map-container"></div>
+    </div>
+
+    <script>
+        // --- 1. Definición de la Red con Coordenadas Geográficas (San Marcos, GT) ---
+        // Coordenadas aproximadas para demostración
+        const nodosData = {
+            'Terminal': { lat: 14.9600, lon: -92.0000, label: 'Terminal' },
+            'Centro Historico': { lat: 14.9550, lon: -92.0050, label: 'Centro Histórico' },
+            'El Calvario': { lat: 14.9480, lon: -92.0030, label: 'El Calvario' },
+            'La Cabaña': { lat: 14.9580, lon: -91.9950, label: 'La Cabaña' },
+            'Zona 4': { lat: 14.9650, lon: -92.0100, label: 'Zona 4' },
+            'San Rafael': { lat: 14.9620, lon: -92.0150, label: 'San Rafael' },
+            'Zona Militar': { lat: 14.9700, lon: -92.0200, label: 'Zona Militar' },
+            // NODO AGREGADO
+            'Universidad': { lat: 14.9750, lon: -92.0050, label: 'Universidad' } 
+        };
+
+        // Los pesos representan Distancia o Tiempo
+        const aristasData = [
+            { from: 'Terminal', to: 'Centro Historico', weight: 5.0 },
+            { from: 'Terminal', to: 'Zona 4', weight: 12.0 },
+            { from: 'Centro Historico', to: 'El Calvario', weight: 3.0 },
+            { from: 'Centro Historico', to: 'La Cabaña', weight: 7.0 },
+            { from: 'El Calvario', to: 'Zona 4', weight: 10.0 },
+            { from: 'La Cabaña', to: 'San Rafael', weight: 4.0 },
+            { from: 'Zona 4', to: 'San Rafael', weight: 8.0 },
+            { from: 'San Rafael', to: 'Zona Militar', weight: 6.0 },
+            { from: 'Zona 4', to: 'Zona Militar', weight: 15.0 },
+            
+            // ARISTAS AGREGADAS CON LA UNIVERSIDAD
+            { from: 'Terminal', to: 'Universidad', weight: 9.0 },
+            { from: 'Zona 4', to: 'Universidad', weight: 7.5 },
+            { from: 'Zona Militar', to: 'Universidad', weight: 5.0 } 
+        ];
+
+        // Crea el grafo para el algoritmo de Dijkstra
+        const redGrafo = {};
+        aristasData.forEach(edge => {
+            if (!redGrafo[edge.from]) redGrafo[edge.from] = {};
+            if (!redGrafo[edge.to]) redGrafo[edge.to] = {};
+            
+            // Grafo no dirigido
+            redGrafo[edge.from][edge.to] = edge.weight;
+            redGrafo[edge.to][edge.from] = edge.weight;
+        });
+
+        // --- 2. Implementación del Algoritmo de Dijkstra (Mismo de la versión anterior) ---
+
+        function dijkstra(startNode, endNode) {
+            const distances = {};
+            const parents = {};
+            const visited = new Set();
+            const nodes = Object.keys(redGrafo);
+            
+            nodes.forEach(node => {
+                distances[node] = Infinity;
+                parents[node] = null;
+            });
+            distances[startNode] = 0;
+
+            let currentNode = startNode;
+            while (currentNode) {
+                const distance = distances[currentNode];
+                const neighbors = redGrafo[currentNode];
+
+                for (let neighbor in neighbors) {
+                    if (!visited.has(neighbor)) {
+                        const newDistance = distance + neighbors[neighbor];
+                        if (newDistance < distances[neighbor]) {
+                            distances[neighbor] = newDistance;
+                            parents[neighbor] = currentNode;
+                        }
+                    }
+                }
+                visited.add(currentNode);
+                
+                let shortestDistance = Infinity;
+                let nextNode = null;
+                nodes.forEach(node => {
+                    if (!visited.has(node) && distances[node] < shortestDistance) {
+                        shortestDistance = distances[node];
+                        nextNode = node;
+                    }
+                });
+                currentNode = nextNode;
+            }
+
+            const shortestPath = [];
+            let current = endNode;
+            while (current) {
+                shortestPath.unshift(current);
+                current = parents[current];
+            }
+
+            if (shortestPath[0] !== startNode) {
+                return { path: null, cost: "No hay camino" };
+            }
+
+            return { path: shortestPath, cost: distances[endNode] };
+        }
+
+        // --- 3. Inicialización del Mapa Leaflet ---
+        
+        // Coordenadas de San Marcos, Guatemala (Centro aproximado)
+        const SAN_MARCOS_COORDS = [14.9575, -92.0075]; 
+        
+        const map = L.map('map-container').setView(SAN_MARCOS_COORDS, 13); // 13 es el nivel de zoom
+        
+        // Añadir una capa de tiles (ej. OpenStreetMap)
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 19,
+            attribution: '© OpenStreetMap contributors'
+        }).addTo(map);
+
+        // Capas para dibujar los elementos del grafo
+        const markersLayer = L.layerGroup().addTo(map);
+        const edgesLayer = L.layerGroup().addTo(map);
+        let optimalRoutePolyline = null; // Para guardar la línea de la ruta óptima
+
+        // Dibujar nodos iniciales (marcadores) y aristas (polilíneas)
+        function dibujarGrafoInicial() {
+            // 3.1 Dibujar Nodos (Markers)
+            for (const id in nodosData) {
+                const node = nodosData[id];
+                const marker = L.marker([node.lat, node.lon], { 
+                    title: id 
+                }).addTo(markersLayer);
+                
+                // Popup con el nombre del nodo
+                marker.bindPopup(`<b>${node.label}</b><br>Nodo: ${id}`);
+            }
+
+            // 3.2 Dibujar Aristas (Polylines)
+            aristasData.forEach(edge => {
+                const fromCoords = [nodosData[edge.from].lat, nodosData[edge.from].lon];
+                const toCoords = [nodosData[edge.to].lat, nodosData[edge.to].lon];
+                
+                const polyline = L.polyline([fromCoords, toCoords], {
+                    color: 'gray',
+                    weight: 3,
+                    opacity: 0.6
+                }).addTo(edgesLayer);
+
+                // Etiqueta de peso en el centro de la línea
+                const middleLat = (fromCoords[0] + toCoords[0]) / 2;
+                const middleLon = (fromCoords[1] + toCoords[1]) / 2;
+
+                L.marker([middleLat, middleLon], {
+                    icon: L.divIcon({
+                        className: 'edge-label',
+                        html: `<div style="color:red; font-weight:bold; font-size:10px;">${edge.weight.toFixed(1)}</div>`,
+                        iconSize: [0, 0]
+                    })
+                }).addTo(edgesLayer);
+            });
+        }
+        
+        // --- 4. Lógica de Control y Visualización de la Ruta ---
+
+        function poblarSelects() {
+            const origenSelect = document.getElementById('origen');
+            const destinoSelect = document.getElementById('destino');
+            
+            for (const id in nodosData) {
+                const optionOrigen = new Option(id, id);
+                const optionDestino = new Option(id, id);
+                origenSelect.add(optionOrigen);
+                destinoSelect.add(optionDestino);
+            }
+            // Valores iniciales con la Universidad como destino para demostración
+            origenSelect.value = 'El Calvario'; 
+            destinoSelect.value = 'Universidad';
+        }
+
+        function resaltarRuta(path) {
+            // Eliminar la ruta anterior del mapa si existe
+            if (optimalRoutePolyline) {
+                map.removeLayer(optimalRoutePolyline);
+            }
+            
+            if (!path || path.length < 2) return;
+
+            // 4.1 Obtener las coordenadas de la ruta
+            const rutaCoords = path.map(nodeId => {
+                const node = nodosData[nodeId];
+                return [node.lat, node.lon];
+            });
+
+            // 4.2 Dibujar la nueva polilínea de la ruta óptima
+            optimalRoutePolyline = L.polyline(rutaCoords, {
+                color: 'blue',
+                weight: 6,
+                opacity: 0.8,
+                dashArray: '10, 5' // Línea discontinua
+            }).addTo(map);
+
+            // 4.3 Resaltar los nodos de Origen y Destino 
+            // Reemplazar o actualizar los marcadores para resaltar
+            markersLayer.clearLayers();
+            dibujarGrafoInicial(); // Redibujar los marcadores base
+
+            const origenId = path[0];
+            const destinoId = path[path.length - 1];
+            
+            // Crear marcadores de color para Origen (Verde) y Destino (Rojo)
+            L.circleMarker([nodosData[origenId].lat, nodosData[origenId].lon], {
+                radius: 10,
+                color: 'white',
+                fillColor: '#28a745', // Verde
+                fillOpacity: 1,
+                weight: 2
+            }).bindPopup(`<b>Origen: ${origenId}</b>`).addTo(markersLayer);
+
+            L.circleMarker([nodosData[destinoId].lat, nodosData[destinoId].lon], {
+                radius: 10,
+                color: 'white',
+                fillColor: '#dc3545', // Rojo
+                fillOpacity: 1,
+                weight: 2
+            }).bindPopup(`<b>Destino: ${destinoId}</b>`).addTo(markersLayer);
+
+            // Ajustar el mapa para que muestre toda la ruta
+            map.fitBounds(optimalRoutePolyline.getBounds());
+        }
+
+        function encontrarRutaOptima() {
+            const origen = document.getElementById('origen').value;
+            const destino = document.getElementById('destino').value;
+            const resultadoDiv = document.getElementById('resultado-ruta');
+
+            if (origen === destino) {
+                resultadoDiv.innerHTML = "❌ Origen y Destino no pueden ser el mismo punto.";
+                resultadoDiv.style.display = 'block';
+                return;
+            }
+
+            const resultado = dijkstra(origen, destino);
+            
+            if (resultado.path && resultado.path.length > 0) {
+                resultadoDiv.innerHTML = `
+                    <p>✅ Ruta Optima Encontrada:</p>
+                    <p><strong>Ruta:</strong> ${resultado.path.join(' ➡️ ')}</p>
+                    <p><strong>Costo/Distancia Total:</strong> ${resultado.cost.toFixed(2)} unidades.</p>
+                `;
+                resaltarRuta(resultado.path);
+            } else {
+                 resultadoDiv.innerHTML = `❌ ${resultado.cost}`;
+                 resaltarRuta(null);
+            }
+            resultadoDiv.style.display = 'block';
+        }
+
+        // Ejecutar al cargar la página
+        window.onload = () => {
+            poblarSelects();
+            dibujarGrafoInicial();
+        };
+
+    </script>
+
+</body>
+</html>
